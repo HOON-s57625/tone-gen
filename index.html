@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>500Hz - 4kHz 톤 제너레이터</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+    background-color: #121212;
+    color: #ffffff;
+    margin: 0;
+    padding: 24px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 100vh;
+  }
+  .container { max-width: 480px; width: 100%; margin: 0 auto; }
+  h3 { text-align: center; color: #aaaaaa; font-size: 16px; margin-bottom: 10px; }
+  
+  /* 주파수 표시창 */
+  .freq-display {
+    text-align: center;
+    font-size: 52px;
+    font-weight: 800;
+    color: #00e676;
+    margin: 10px 0 20px;
+    font-variant-numeric: tabular-nums;
+  }
+  .freq-display span.unit { font-size: 24px; color: #888; font-weight: 500; }
+
+  /* 미세 조정 버튼 */
+  .fine-tune {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 24px;
+  }
+  .fine-btn {
+    flex: 1;
+    padding: 14px 0;
+    font-size: 16px;
+    font-weight: 700;
+    background: #2c2c2e;
+    color: #fff;
+    border: none;
+    border-radius: 12px;
+  }
+  .fine-btn:active { background: #48484a; }
+
+  /* 슬라이더 커스텀 (엄지손가락용) */
+  .control-group { margin-bottom: 24px; }
+  label { display: block; font-size: 14px; color: #aaa; margin-bottom: 10px; }
+  input[type="range"] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 12px;
+    background: #333;
+    border-radius: 6px;
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #00e676;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+  }
+
+  /* 파형 선택 드롭다운 */
+  select {
+    width: 100%;
+    padding: 16px;
+    font-size: 17px;
+    background: #2c2c2e;
+    color: #fff;
+    border: 1px solid #444;
+    border-radius: 12px;
+    margin-bottom: 28px;
+    appearance: none;
+  }
+
+  /* 메인 재생/정지 버튼 */
+  #toggleBtn {
+    width: 100%;
+    padding: 20px;
+    font-size: 20px;
+    font-weight: 700;
+    border: none;
+    border-radius: 16px;
+    background-color: #00e676;
+    color: #000;
+    transition: background-color 0.2s;
+  }
+  #toggleBtn.playing {
+    background-color: #ff5252;
+    color: #fff;
+  }
+</style>
+</head>
+<body>
+  <div class="container">
+    <h3>TONE GENERATOR</h3>
+    <div class="freq-display"><span id="freqVal">1000</span> <span class="unit">Hz</span></div>
+    
+    <div class="control-group">
+      <input type="range" id="freqSlider" min="500" max="4000" value="1000" step="10">
+    </div>
+
+    <div class="fine-tune">
+      <button class="fine-btn" onclick="adjustFreq(-50)">-50</button>
+      <button class="fine-btn" onclick="adjustFreq(-10)">-10</button>
+      <button class="fine-btn" onclick="adjustFreq(10)">+10</button>
+      <button class="fine-btn" onclick="adjustFreq(50)">+50</button>
+    </div>
+
+    <div class="control-group">
+      <label>볼륨: <span id="volVal">50</span>%</label>
+      <input type="range" id="volSlider" min="0" max="100" value="50">
+    </div>
+
+    <select id="waveType">
+      <option value="sine">사인파 (Sine - 부드러운 소리)</option>
+      <option value="square">사각파 (Square - 전자음)</option>
+      <option value="triangle">삼각파 (Triangle)</option>
+      <option value="sawtooth">톱니파 (Sawtooth)</option>
+    </select>
+
+    <button id="toggleBtn">재생 시작</button>
+  </div>
+
+  <script>
+    let audioCtx, oscillator, gainNode;
+    let isPlaying = false;
+    const slider = document.getElementById('freqSlider');
+    const freqVal = document.getElementById('freqVal');
+    const volSlider = document.getElementById('volSlider');
+    const volVal = document.getElementById('volVal');
+    const waveType = document.getElementById('waveType');
+    const btn = document.getElementById('toggleBtn');
+
+    function updateFreq(val) {
+      val = Math.min(4000, Math.max(500, val));
+      slider.value = val;
+      freqVal.textContent = val;
+      if (oscillator && audioCtx) {
+        oscillator.frequency.setValueAtTime(val, audioCtx.currentTime);
+      }
+    }
+
+    function adjustFreq(delta) {
+      updateFreq(parseInt(slider.value) + delta);
+    }
+
+    slider.oninput = () => updateFreq(slider.value);
+
+    volSlider.oninput = () => {
+      volVal.textContent = volSlider.value;
+      if (gainNode && audioCtx) {
+        gainNode.gain.setValueAtTime(volSlider.value / 100, audioCtx.currentTime);
+      }
+    };
+
+    waveType.onchange = () => {
+      if (oscillator) oscillator.type = waveType.value;
+    };
+
+    btn.onclick = async () => {
+      if (!isPlaying) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
+        
+        oscillator = audioCtx.createOscillator();
+        gainNode = audioCtx.createGain();
+
+        oscillator.type = waveType.value;
+        oscillator.frequency.setValueAtTime(slider.value, audioCtx.currentTime);
+        gainNode.gain.setValueAtTime(volSlider.value / 100, audioCtx.currentTime);
+
+        oscillator.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        
+        oscillator.start();
+        btn.textContent = '정지';
+        btn.classList.add('playing');
+        isPlaying = true;
+      } else {
+        oscillator.stop();
+        audioCtx.close();
+        btn.textContent = '재생 시작';
+        btn.classList.remove('playing');
+        isPlaying = false;
+      }
+    };
+  </script>
+</body>
+</html>
